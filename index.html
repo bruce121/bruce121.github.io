@@ -765,6 +765,8 @@
         lastY: 0,
         pinchDist: 0,
         autoDrift: true,
+        driftFactor: 1.0,
+        resumeDriftAt: 0,
         interacted: false,
       };
 
@@ -945,6 +947,8 @@
         if (e.target.closest('button, input, .g-panel')) return;
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         state.autoDrift = false;
+        state.driftFactor = 0.0;
+        state.resumeDriftAt = 0;
         if (activePointers.size === 1) {
           state.dragging = true;
           state.lastX = e.clientX;
@@ -981,7 +985,7 @@
       });
 
       function endPointer(e) {
-        activePointers.delete(e.pointerId);
+        if (!activePointers.delete(e.pointerId)) return;
         if (activePointers.size === 1) {
           const remaining = Array.from(activePointers.values())[0];
           state.dragging = true;
@@ -991,6 +995,7 @@
         } else {
           state.dragging = false;
           state.pinchDist = 0;
+          state.resumeDriftAt = performance.now() + 1200;
         }
       }
       stage.addEventListener('pointerup', endPointer);
@@ -999,6 +1004,11 @@
       stage.addEventListener('wheel', (e) => {
         e.preventDefault();
         state.targetDist = Math.max(6.2, Math.min(32.0, state.targetDist + e.deltaY * 0.012));
+        if (!state.dragging) {
+          state.autoDrift = false;
+          state.driftFactor = 0.0;
+          state.resumeDriftAt = performance.now() + 800;
+        }
         hideHint();
       }, { passive: false });
 
@@ -1011,7 +1021,8 @@
         state.targetPitch = p.pitch;
         state.targetDist = p.dist;
         state.rollDeg = p.rollDeg;
-        state.autoDrift = name === 'hero';
+        state.autoDrift = true;
+        state.resumeDriftAt = 0;
         document.getElementById('c-tilt').value = p.rollDeg;
         document.getElementById('v-tilt').textContent = p.rollDeg + '°';
         presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === name)));
@@ -1117,8 +1128,13 @@
 
         if (!state.paused) {
           state.simTime += dt * state.speed;
-          if (state.autoDrift) {
-            state.targetYaw += dt * 0.045;
+          if (!state.dragging && !state.autoDrift && state.resumeDriftAt > 0 && now >= state.resumeDriftAt) {
+            state.autoDrift = true;
+            state.resumeDriftAt = 0;
+          }
+          if (state.autoDrift && !state.dragging) {
+            state.driftFactor = Math.min(1.0, state.driftFactor + dt * 0.85);
+            state.targetYaw += dt * 0.045 * state.driftFactor;
           }
         }
 
