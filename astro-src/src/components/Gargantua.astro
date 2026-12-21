@@ -12,12 +12,20 @@ const {
 } = Astro.props;
 ---
 
-<main id="g-stage" class="g-stage" data-crt="off" data-hud="on" aria-label="Gargantua black hole real-time shader">
+<main id="g-stage" class="g-stage" data-mode="idle" data-perspective="infalling" data-crt="off" data-hud="on" aria-label="BRUCE121 Gargantua black hole interactive simulation">
   <canvas id="g-canvas" class="g-canvas"></canvas>
   <div class="g-vignette"></div>
   <div class="g-crt"></div>
-  <div id="g-hint" class="g-hint">DRAG TO ORBIT · SCROLL TO ZOOM</div>
+  <div id="g-flash" class="g-flash"></div>
+  <div id="g-hint" class="g-hint">DRAG TO ORBIT · SCROLL TO ZOOM · TRY SLINGSHOT</div>
 
+  <!-- External observer frozen redshifted ship reticle -->
+  <div id="g-obs-reticle" class="g-observer-reticle">
+    <div id="g-ship-dot" class="g-ship-dot"></div>
+    <div id="g-ship-label" class="g-ship-label">ENDURANCE · z → ∞</div>
+  </div>
+
+  <!-- Base HUD -->
   <div class="g-hud">
     <div class="g-hud-top g-hud-fade">
       <div class="g-brand">
@@ -26,13 +34,14 @@ const {
         <div class="g-sub">{subtitle}</div>
       </div>
       <div class="g-telemetry">
+        <button class="g-cta g-idle-only" id="g-start-slingshot">SLINGSHOT · 穿越</button>
         <div class="g-badge" id="g-engine">ENGINE <strong>Three.js</strong></div>
         <div class="g-badge" id="g-fps">FPS <strong>--</strong></div>
         <div class="g-badge" id="g-dist">R <strong>20.5</strong> rs</div>
       </div>
     </div>
 
-    <div class="g-hud-bottom">
+    <div class="g-hud-bottom g-idle-only">
       <div class="g-toolbar g-hud-fade">
         <button class="g-btn" data-preset="hero" aria-pressed="true">Hero</button>
         <button class="g-btn" data-preset="edge" aria-pressed="false">Edge-On</button>
@@ -75,6 +84,114 @@ const {
     </div>
   </div>
 
+  <!-- Mode: Slingshot Approach & Oberth Burn Window -->
+  <div class="g-mission">
+    <div class="g-mission-dock">
+      <div class="g-orbit-card">
+        <div class="g-orbit-head">
+          <span>PERIAPSIS ARC</span>
+          <span id="m-win-pill" class="g-win-pill" data-state="early">APPROACH</span>
+        </div>
+        <svg viewBox="0 0 220 74" width="220" height="74" aria-hidden="true">
+          <defs>
+            <linearGradient id="oberthGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#ffaa40" stop-opacity="0.1" />
+              <stop offset="50%" stop-color="#ffd984" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#ffaa40" stop-opacity="0.1" />
+            </linearGradient>
+          </defs>
+          <circle cx="110" cy="18" r="11" fill="#05060a" stroke="rgba(255,190,108,0.75)" stroke-width="1.3" />
+          <circle cx="110" cy="18" r="14.5" fill="none" stroke="rgba(255,180,90,0.22)" stroke-dasharray="2 3" />
+          <path d="M 18 14 Q 110 108 202 14" fill="none" stroke="rgba(255,220,180,0.24)" stroke-width="1.6" />
+          <path id="m-oberth-arc" d="M 72 52 Q 110 70 148 52" fill="none" stroke="url(#oberthGrad)" stroke-width="4.2" stroke-linecap="round" />
+          <line x1="110" y1="56" x2="110" y2="66" stroke="#ffd884" stroke-width="1.2" />
+          <text x="110" y="72" text-anchor="middle" fill="rgba(255,216,132,0.8)" font-size="7" letter-spacing="1">PERIAPSIS</text>
+          <circle id="m-ship" cx="24" cy="20" r="4.2" fill="#fff5df" stroke="#ffad46" stroke-width="1.8" />
+        </svg>
+        <div class="g-stats-row">
+          <div>ALTITUDE<strong id="m-alt">14.2 rs</strong></div>
+          <div>VELOCITY<strong id="m-vel">0.29 c</strong></div>
+          <div>TIME DILATION<strong id="m-dil">1.8×</strong></div>
+        </div>
+      </div>
+
+      <div class="g-burn-box">
+        <div class="g-mass-group" role="group" aria-label="Select module to jettison">
+          <button class="g-mass-btn" data-mass="none" aria-pressed="false">
+            KEEP ALL (0%)
+            <span>不舍弃重量 · 必坠入</span>
+          </button>
+          <button class="g-mass-btn" data-mass="lander" aria-pressed="true">
+            LANDER 1 (-24%)
+            <span>精准窗口才能逃逸</span>
+          </button>
+          <button class="g-mass-btn" data-mass="tars" aria-pressed="false">
+            TARS + LANDER (-42%)
+            <span>更大 Δv · 宽容度高</span>
+          </button>
+        </div>
+        <div class="g-burn-actions">
+          <button class="g-btn" id="g-exit-mission">ESC · 退出</button>
+          <button class="g-burn-btn" id="g-burn-btn">DETACH &amp; BURN · 分离点火</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mode: Escape Outcome -->
+  <div class="g-escape">
+    <div class="g-log-card">
+      <div class="g-log-tag">● SLINGSHOT CONFIRMED // RELATIVISTIC LOG</div>
+      <div class="g-clock-split">
+        <div class="g-clock-box">
+          <span>SHIP PROPER TIME (τ)</span>
+          <strong id="e-tau">00:11.4 s</strong>
+        </div>
+        <div class="g-clock-box is-earth">
+          <span>EARTH ELAPSED (t)</span>
+          <strong id="e-earth">07Y 04M 19D</strong>
+        </div>
+      </div>
+      <div class="g-log-meta">
+        <div>PAYLOAD JETTISONED: <strong id="e-payload" style="color:#fff4e2;">LANDER 1 (-24%)</strong></div>
+        <div>OBERTH EFFICIENCY: <strong id="e-eff" style="color:#ffcb75;">96.4% · Δv OK</strong></div>
+        <div>PEAK VELOCITY: <strong id="e-vel" style="color:#fff4e2;">0.57 c</strong></div>
+      </div>
+      <div id="e-quote" class="g-log-quote">"Newton's third law. You've got to leave something behind."</div>
+      <div class="g-card-actions">
+        <button class="g-btn" id="e-retry">Retry Slingshot</button>
+        <button class="g-cta" id="e-try-infall" style="box-shadow:none;">Experience Infall · 体验坠入双视角</button>
+        <button class="g-btn" id="e-home">Return</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mode: Infall Dual-Perspective Outcome -->
+  <div class="g-infall">
+    <div class="g-persp-switch" role="group" aria-label="Switch black hole infall perspective">
+      <button class="g-persp-btn" data-persp="infalling" aria-pressed="true">INFALLING (τ · 坠入者)</button>
+      <button class="g-persp-btn" data-persp="observer" aria-pressed="false">OBSERVER (t · 观察者)</button>
+    </div>
+
+    <div class="g-infall-bar">
+      <div class="g-infall-clocks">
+        <div><span style="opacity:.65;">REASON: </span><strong id="i-reason" style="color:#ffbe76;">INSUFFICIENT Δv</strong></div>
+        <div class="g-infall-clocks-group">
+          <div><span style="opacity:.65;">τ </span><strong id="i-tau" style="color:#9ad0ff;">00:00.0 s</strong></div>
+          <div><span style="opacity:.65;">t </span><strong id="i-coord" style="color:#ff9a76;">2026.12</strong></div>
+          <div><span style="opacity:.65;">r </span><strong id="i-r" style="color:#fff5e6;">8.2 rs</strong></div>
+        </div>
+      </div>
+      <div id="i-caption" class="g-infall-caption">Crossing the photon sphere — stars compress forward into a brilliant blue-shifted halo.</div>
+      <div class="g-scrub-row">
+        <button class="g-btn" id="i-play" aria-pressed="true">Pause</button>
+        <input id="i-scrub" type="range" min="0" max="1" step="0.005" value="0" aria-label="Scrub infall timeline" />
+        <button class="g-btn" id="i-retry">Retry</button>
+        <button class="g-btn" id="i-home">Return</button>
+      </div>
+    </div>
+  </div>
+
   <div id="g-fallback" class="g-fallback-msg">
     WebGL is unavailable in this environment, so the real-time raymarched black hole cannot render.<br />
     Please open this page in a WebGL-enabled browser.
@@ -88,6 +205,7 @@ const {
   const stage = document.getElementById('g-stage') as HTMLElement;
   const canvas = document.getElementById('g-canvas') as HTMLCanvasElement;
   const hint = document.getElementById('g-hint') as HTMLElement;
+  const flashEl = document.getElementById('g-flash') as HTMLElement;
   const engineEl = document.getElementById('g-engine') as HTMLElement;
   const fpsEl = document.getElementById('g-fps') as HTMLElement;
   const distEl = document.getElementById('g-dist') as HTMLElement;
@@ -106,26 +224,34 @@ const {
     }
   `;
 
+  type Mode = 'idle' | 'slingshot' | 'escape' | 'infall';
+  type Perspective = 'infalling' | 'observer';
+  type MassKey = 'none' | 'lander' | 'tars';
+
   const state = {
-    yaw: 0.18,
-    pitch: 0.15,
-    dist: 20.5,
-    targetYaw: 0.18,
-    targetPitch: 0.15,
-    targetDist: 20.5,
+    mode: 'idle' as Mode,
+    perspective: 'infalling' as Perspective,
+    yaw: 0.18, pitch: 0.15, dist: 20.5,
+    targetYaw: 0.18, targetPitch: 0.15, targetDist: 20.5,
     rollDeg: 11,
-    speed: 1.0,
-    doppler: 0.45,
-    exposure: 0.94,
-    paused: false,
-    highQuality: false,
-    simTime: 8.0,
-    dragging: false,
-    lastX: 0,
-    lastY: 0,
-    pinchDist: 0,
-    autoDrift: true,
-    interacted: false,
+    speed: 1.0, doppler: 0.45, exposure: 0.94,
+    aberration: 0.0, redshift: 0.0, tidal: 0.0, fade: 1.0,
+    targetAberration: 0.0, targetRedshift: 0.0, targetTidal: 0.0, targetFade: 1.0,
+    paused: false, highQuality: false, simTime: 8.0,
+    dragging: false, lastX: 0, lastY: 0, pinchDist: 0,
+    autoDrift: true, interacted: false,
+    mass: 'lander' as MassKey,
+    phase: -0.92,
+    escapeT: 0.0,
+    infallT: 0.0,
+    infallPlaying: true,
+    infallReason: 'INSUFFICIENT Δv',
+  };
+
+  const massConfig: Record<MassKey, { label: string; base: number; win: number }> = {
+    none:   { label: 'NONE (0%)',           base: 0.35, win: 0.00 },
+    lander: { label: 'LANDER 1 (-24%)',     base: 0.96, win: 0.24 },
+    tars:   { label: 'TARS + LANDER (-42%)', base: 1.24, win: 0.42 },
   };
 
   const presets: Record<string, { yaw: number; pitch: number; dist: number; rollDeg: number }> = {
@@ -149,37 +275,29 @@ const {
 
   function initThree(): boolean {
     try {
-      const renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: false,
-        powerPreference: 'high-performance',
-        preserveDrawingBuffer: false,
-      });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
       const scene = new THREE.Scene();
       const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
       const uniforms = {
         uResolution: { value: new THREE.Vector2(1, 1) },
         uTime: { value: state.simTime },
-        uCamPos: { value: new THREE.Vector3(0, 2.5, 16.2) },
+        uCamPos: { value: new THREE.Vector3(0, 2.5, 20.0) },
         uCamTarget: { value: new THREE.Vector3(0, 0, 0) },
         uRoll: { value: state.rollDeg * Math.PI / 180 },
         uDoppler: { value: state.doppler },
         uExposure: { value: state.exposure },
-        uHighQuality: { value: state.highQuality ? 1.0 : 0.0 },
+        uHighQuality: { value: 0.0 },
+        uAberration: { value: 0.0 },
+        uRedshift: { value: 0.0 },
+        uTidal: { value: 0.0 },
+        uFade: { value: 1.0 },
       };
 
-      const geo = new THREE.PlaneGeometry(2, 2);
-      const mat = new THREE.ShaderMaterial({
-        vertexShader: VERT_THREE,
-        fragmentShader: FRAG,
-        uniforms,
-        depthTest: false,
-        depthWrite: false,
-      });
-      scene.add(new THREE.Mesh(geo, mat));
+      scene.add(new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.ShaderMaterial({ vertexShader: VERT_THREE, fragmentShader: FRAG, uniforms, depthTest: false, depthWrite: false })
+      ));
 
       resizeFn = () => {
         const rect = stage.getBoundingClientRect();
@@ -199,6 +317,10 @@ const {
         uniforms.uDoppler.value = state.doppler;
         uniforms.uExposure.value = state.exposure;
         uniforms.uHighQuality.value = state.highQuality ? 1.0 : 0.0;
+        uniforms.uAberration.value = state.aberration;
+        uniforms.uRedshift.value = state.redshift;
+        uniforms.uTidal.value = state.tidal;
+        uniforms.uFade.value = state.fade;
         renderer.render(scene, camera);
       };
 
@@ -211,45 +333,34 @@ const {
   }
 
   function initNativeWebGL(): boolean {
-    const gl = canvas.getContext('webgl', { antialias: false });
+    const gl = canvas.getContext('webgl');
     if (!gl) return false;
-
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type);
       if (!s) return null;
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
-      return s;
+      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
     };
-
     const vs = compile(gl.VERTEX_SHADER, VERT_RAW);
     const fs = compile(gl.FRAGMENT_SHADER, FRAG);
     if (!vs || !fs) return false;
-
     const prog = gl.createProgram();
     if (!prog) return false;
-    gl.attachShader(prog, vs);
-    gl.attachShader(prog, fs);
-    gl.linkProgram(prog);
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
     gl.useProgram(prog);
 
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), gl.STATIC_DRAW);
-    const locPos = gl.getAttribLocation(prog, 'position');
-    gl.enableVertexAttribArray(locPos);
-    gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
+    const loc = gl.getAttribLocation(prog, 'position');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
 
-    const uRes = gl.getUniformLocation(prog, 'uResolution');
-    const uTime = gl.getUniformLocation(prog, 'uTime');
-    const uCamPos = gl.getUniformLocation(prog, 'uCamPos');
-    const uCamTarget = gl.getUniformLocation(prog, 'uCamTarget');
-    const uRoll = gl.getUniformLocation(prog, 'uRoll');
-    const uDoppler = gl.getUniformLocation(prog, 'uDoppler');
-    const uExposure = gl.getUniformLocation(prog, 'uExposure');
-    const uHigh = gl.getUniformLocation(prog, 'uHighQuality');
+    const U: Record<string, WebGLUniformLocation | null> = {};
+    ['uResolution','uTime','uCamPos','uCamTarget','uRoll','uDoppler','uExposure','uHighQuality','uAberration','uRedshift','uTidal','uFade']
+      .forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
 
     resizeFn = () => {
       const rect = stage.getBoundingClientRect();
@@ -257,18 +368,22 @@ const {
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform2f(U.uResolution, canvas.width, canvas.height);
     };
 
     renderFrameFn = () => {
       const c = getCamPos();
-      gl.uniform1f(uTime, state.simTime);
-      gl.uniform3f(uCamPos, c[0], c[1], c[2]);
-      gl.uniform3f(uCamTarget, 0, 0, 0);
-      gl.uniform1f(uRoll, state.rollDeg * Math.PI / 180);
-      gl.uniform1f(uDoppler, state.doppler);
-      gl.uniform1f(uExposure, state.exposure);
-      gl.uniform1f(uHigh, state.highQuality ? 1.0 : 0.0);
+      gl.uniform1f(U.uTime, state.simTime);
+      gl.uniform3f(U.uCamPos, c[0], c[1], c[2]);
+      gl.uniform3f(U.uCamTarget, 0, 0, 0);
+      gl.uniform1f(U.uRoll, state.rollDeg * Math.PI / 180);
+      gl.uniform1f(U.uDoppler, state.doppler);
+      gl.uniform1f(U.uExposure, state.exposure);
+      gl.uniform1f(U.uHighQuality, state.highQuality ? 1.0 : 0.0);
+      gl.uniform1f(U.uAberration, state.aberration);
+      gl.uniform1f(U.uRedshift, state.redshift);
+      gl.uniform1f(U.uTidal, state.tidal);
+      gl.uniform1f(U.uFade, state.fade);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
@@ -279,11 +394,111 @@ const {
 
   if (initThree() || initNativeWebGL()) {
     const activePointers = new Map<number, { x: number; y: number }>();
+    const panel = document.getElementById('g-panel') as HTMLElement;
+    const panelBtn = document.getElementById('g-toggle-panel') as HTMLButtonElement;
+    const hudBtn = document.getElementById('g-toggle-hud') as HTMLButtonElement;
+    const presetBtns = document.querySelectorAll<HTMLButtonElement>('[data-preset]');
 
     const hideHint = () => {
-      if (!state.interacted) {
-        state.interacted = true;
-        hint.classList.add('is-hidden');
+      if (!state.interacted) { state.interacted = true; hint.classList.add('is-hidden'); }
+    };
+
+    const applyPreset = (name: string) => {
+      const p = presets[name]; if (!p) return;
+      state.targetYaw = p.yaw; state.targetPitch = p.pitch; state.targetDist = p.dist; state.rollDeg = p.rollDeg;
+      state.autoDrift = name === 'hero';
+      (document.getElementById('c-tilt') as HTMLInputElement).value = String(p.rollDeg);
+      (document.getElementById('v-tilt') as HTMLElement).textContent = p.rollDeg + '°';
+      presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === name)));
+    };
+
+    const setMode = (next: Mode) => {
+      state.mode = next;
+      stage.dataset.mode = next;
+      activePointers.clear();
+      state.dragging = false;
+      state.pinchDist = 0;
+      if (next !== 'idle') {
+        panel.classList.remove('is-open');
+        panelBtn.setAttribute('aria-pressed', 'false');
+        stage.dataset.hud = 'on';
+        hudBtn.setAttribute('aria-pressed', 'true');
+      } else {
+        state.targetAberration = 0; state.targetRedshift = 0; state.targetTidal = 0; state.targetFade = 1;
+        state.autoDrift = true;
+        applyPreset('hero');
+      }
+    };
+
+    const burstFlash = () => {
+      flashEl.classList.add('is-burst');
+      requestAnimationFrame(() => requestAnimationFrame(() => flashEl.classList.remove('is-burst')));
+    };
+
+    const startSlingshot = () => {
+      hideHint();
+      state.phase = -0.94;
+      state.autoDrift = false;
+      state.targetAberration = 0; state.targetRedshift = 0; state.targetTidal = 0; state.targetFade = 1;
+      state.rollDeg = 12;
+      setMode('slingshot');
+    };
+
+    const setPerspective = (persp: Perspective) => {
+      state.perspective = persp;
+      stage.dataset.perspective = persp;
+      document.querySelectorAll<HTMLButtonElement>('[data-persp]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.persp === persp));
+      });
+    };
+
+    const triggerInfall = (reason: string) => {
+      state.infallReason = reason;
+      state.infallT = 0.0;
+      state.infallPlaying = true;
+      (document.getElementById('i-reason') as HTMLElement).textContent = reason;
+      (document.getElementById('i-scrub') as HTMLInputElement).value = '0';
+      const pb = document.getElementById('i-play') as HTMLButtonElement;
+      pb.textContent = 'Pause';
+      pb.setAttribute('aria-pressed', 'true');
+      setPerspective(state.perspective);
+      setMode('infall');
+    };
+
+    const executeBurn = () => {
+      if (state.mode !== 'slingshot') return;
+      burstFlash();
+      const cfg = massConfig[state.mass];
+      const absP = Math.abs(state.phase);
+      const oberth = Math.exp(-Math.pow(state.phase / 0.30, 2));
+
+      if (state.mass === 'none') {
+        triggerInfall('KEPT ALL MASS · NO Δv');
+        return;
+      }
+      if (absP <= cfg.win) {
+        const tau = 8.4 + (1.0 - absP) * 4.2 + (state.mass === 'tars' ? 1.8 : 0.0);
+        const yearsFloat = 3.2 + oberth * 7.8 + (state.mass === 'tars' ? 2.4 : 0.6);
+        const yrs = Math.floor(yearsFloat);
+        const mos = Math.floor((yearsFloat - yrs) * 12);
+        const days = Math.floor(((yearsFloat - yrs) * 12 - mos) * 30);
+        const eff = Math.min(99.8, 72 + oberth * 27.6);
+        const peakV = (0.48 + oberth * 0.14 + (state.mass === 'tars' ? 0.06 : 0.0)).toFixed(2);
+
+        (document.getElementById('e-tau') as HTMLElement).textContent = '00:' + tau.toFixed(1).padStart(4, '0') + ' s';
+        (document.getElementById('e-earth') as HTMLElement).textContent = String(yrs).padStart(2, '0') + 'Y ' + String(mos).padStart(2, '0') + 'M ' + String(days).padStart(2, '0') + 'D';
+        (document.getElementById('e-payload') as HTMLElement).textContent = cfg.label;
+        (document.getElementById('e-eff') as HTMLElement).textContent = eff.toFixed(1) + '% · Δv ' + (state.phase < 0 ? 'EARLY-' : state.phase > 0 ? 'LATE+' : '') + Math.abs(state.phase * 1.4).toFixed(2) + 's';
+        (document.getElementById('e-vel') as HTMLElement).textContent = peakV + ' c';
+        (document.getElementById('e-quote') as HTMLElement).textContent = state.mass === 'tars'
+          ? '"See you on the other side, Coop." — TARS'
+          : '"Newton\'s third law. You\'ve got to leave something behind."';
+
+        state.escapeT = 0.0;
+        state.targetAberration = 0; state.targetRedshift = 0; state.targetTidal = 0; state.targetFade = 1;
+        setMode('escape');
+      } else {
+        triggerInfall(state.phase < 0 ? 'BURNED TOO EARLY' : 'MISSED PERIAPSIS WINDOW');
       }
     };
 
@@ -294,7 +509,7 @@ const {
     };
 
     stage.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('button, input, .g-panel')) return;
+      if (state.mode !== 'idle' || (e.target as HTMLElement).closest('button, input, .g-panel')) return;
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       state.autoDrift = false;
       if (activePointers.size === 1) {
@@ -310,7 +525,7 @@ const {
     });
 
     stage.addEventListener('pointermove', (e) => {
-      if (!activePointers.has(e.pointerId)) return;
+      if (state.mode !== 'idle' || !activePointers.has(e.pointerId)) return;
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (activePointers.size === 2) {
         const d = getPinchDistance();
@@ -321,17 +536,15 @@ const {
         return;
       }
       if (!state.dragging) return;
-      const dx = e.clientX - state.lastX;
-      const dy = e.clientY - state.lastY;
-      state.lastX = e.clientX;
-      state.lastY = e.clientY;
+      const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+      state.lastX = e.clientX; state.lastY = e.clientY;
       state.targetYaw -= dx * 0.0065;
       state.targetPitch = Math.max(-1.35, Math.min(1.35, state.targetPitch + dy * 0.006));
     });
 
     const endPointer = (e: PointerEvent) => {
       activePointers.delete(e.pointerId);
-      if (activePointers.size === 1) {
+      if (activePointers.size === 1 && state.mode === 'idle') {
         const remaining = Array.from(activePointers.values())[0];
         state.dragging = true;
         state.lastX = remaining.x;
@@ -346,31 +559,54 @@ const {
     stage.addEventListener('pointercancel', endPointer);
 
     stage.addEventListener('wheel', (e) => {
+      if (state.mode !== 'idle') return;
       e.preventDefault();
       state.targetDist = Math.max(6.2, Math.min(32.0, state.targetDist + e.deltaY * 0.012));
       hideHint();
     }, { passive: false });
 
-    const presetBtns = document.querySelectorAll<HTMLButtonElement>('[data-preset]');
-    const applyPreset = (name: string) => {
-      const p = presets[name];
-      if (!p) return;
-      state.targetYaw = p.yaw;
-      state.targetPitch = p.pitch;
-      state.targetDist = p.dist;
-      state.rollDeg = p.rollDeg;
-      state.autoDrift = name === 'hero';
-      (document.getElementById('c-tilt') as HTMLInputElement).value = String(p.rollDeg);
-      (document.getElementById('v-tilt') as HTMLElement).textContent = p.rollDeg + '°';
-      presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === name)));
-    };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.mode !== 'idle') setMode('idle');
+      if (e.code === 'Space' && state.mode === 'slingshot') {
+        e.preventDefault();
+        executeBurn();
+      }
+    });
 
-    presetBtns.forEach((btn) => {
+    presetBtns.forEach((btn) => btn.addEventListener('click', () => { hideHint(); if (btn.dataset.preset) applyPreset(btn.dataset.preset); }));
+    document.getElementById('g-start-slingshot')?.addEventListener('click', startSlingshot);
+    document.getElementById('g-exit-mission')?.addEventListener('click', () => setMode('idle'));
+    document.getElementById('g-burn-btn')?.addEventListener('click', executeBurn);
+
+    document.querySelectorAll<HTMLButtonElement>('[data-mass]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        hideHint();
-        if (btn.dataset.preset) applyPreset(btn.dataset.preset);
+        state.mass = (btn.dataset.mass || 'lander') as MassKey;
+        document.querySelectorAll('[data-mass]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
       });
     });
+
+    document.getElementById('e-retry')?.addEventListener('click', startSlingshot);
+    document.getElementById('e-try-infall')?.addEventListener('click', () => triggerInfall('MANUAL HORIZON DIVE'));
+    document.getElementById('e-home')?.addEventListener('click', () => setMode('idle'));
+
+    document.querySelectorAll<HTMLButtonElement>('[data-persp]').forEach((btn) => {
+      btn.addEventListener('click', () => setPerspective((btn.dataset.persp || 'infalling') as Perspective));
+    });
+    document.getElementById('i-play')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      state.infallPlaying = !state.infallPlaying;
+      if (state.infallPlaying && state.infallT >= 0.995) state.infallT = 0;
+      btn.setAttribute('aria-pressed', String(state.infallPlaying));
+      btn.textContent = state.infallPlaying ? 'Pause' : 'Play';
+    });
+    document.getElementById('i-scrub')?.addEventListener('input', (e) => {
+      state.infallPlaying = false;
+      state.infallT = parseFloat((e.target as HTMLInputElement).value);
+      const pb = document.getElementById('i-play') as HTMLButtonElement;
+      pb.setAttribute('aria-pressed', 'false'); pb.textContent = 'Play';
+    });
+    document.getElementById('i-retry')?.addEventListener('click', startSlingshot);
+    document.getElementById('i-home')?.addEventListener('click', () => setMode('idle'));
 
     const pauseBtn = document.getElementById('g-pause') as HTMLButtonElement;
     pauseBtn.addEventListener('click', () => {
@@ -378,43 +614,27 @@ const {
       pauseBtn.setAttribute('aria-pressed', String(state.paused));
       pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
     });
-
     document.getElementById('g-reset')?.addEventListener('click', () => {
-      state.speed = 1.0;
-      state.doppler = 0.45;
-      state.exposure = 0.94;
-      state.paused = false;
-      pauseBtn.setAttribute('aria-pressed', 'false');
-      pauseBtn.textContent = 'Pause';
-      (document.getElementById('c-speed') as HTMLInputElement).value = '1.0';
-      (document.getElementById('v-speed') as HTMLElement).textContent = '1.00×';
-      (document.getElementById('c-doppler') as HTMLInputElement).value = '0.45';
-      (document.getElementById('v-doppler') as HTMLElement).textContent = '0.45';
-      (document.getElementById('c-exp') as HTMLInputElement).value = '0.94';
-      (document.getElementById('v-exp') as HTMLElement).textContent = '0.94';
+      state.speed = 1.0; state.doppler = 0.45; state.exposure = 0.94; state.paused = false;
+      pauseBtn.setAttribute('aria-pressed', 'false'); pauseBtn.textContent = 'Pause';
+      (document.getElementById('c-speed') as HTMLInputElement).value = '1.0'; (document.getElementById('v-speed') as HTMLElement).textContent = '1.00×';
+      (document.getElementById('c-doppler') as HTMLInputElement).value = '0.45'; (document.getElementById('v-doppler') as HTMLElement).textContent = '0.45';
+      (document.getElementById('c-exp') as HTMLInputElement).value = '0.94'; (document.getElementById('v-exp') as HTMLElement).textContent = '0.94';
       applyPreset('hero');
     });
 
-    const hudBtn = document.getElementById('g-toggle-hud') as HTMLButtonElement;
     hudBtn.addEventListener('click', () => {
       const on = stage.dataset.hud === 'on';
       stage.dataset.hud = on ? 'off' : 'on';
       hudBtn.setAttribute('aria-pressed', String(!on));
     });
-
-    const panel = document.getElementById('g-panel') as HTMLElement;
-    const panelBtn = document.getElementById('g-toggle-panel') as HTMLButtonElement;
     panelBtn.addEventListener('click', () => {
       const open = panel.classList.toggle('is-open');
       panelBtn.setAttribute('aria-pressed', String(open));
     });
-
     document.getElementById('g-fullscreen')?.addEventListener('click', () => {
-      if (!document.fullscreenElement) {
-        stage.requestFullscreen?.().catch(() => {});
-      } else {
-        document.exitFullscreen?.().catch(() => {});
-      }
+      if (!document.fullscreenElement) stage.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
     });
 
     document.getElementById('c-speed')?.addEventListener('input', (e) => {
@@ -433,18 +653,14 @@ const {
       state.rollDeg = parseInt((e.target as HTMLInputElement).value, 10);
       (document.getElementById('v-tilt') as HTMLElement).textContent = state.rollDeg + '°';
     });
-
-    const crtBtn = document.getElementById('c-crt') as HTMLButtonElement;
-    crtBtn.addEventListener('click', () => {
+    document.getElementById('c-crt')?.addEventListener('click', (e) => {
       const next = stage.dataset.crt !== 'on';
       stage.dataset.crt = next ? 'on' : 'off';
-      crtBtn.setAttribute('aria-pressed', String(next));
+      (e.currentTarget as HTMLButtonElement).setAttribute('aria-pressed', String(next));
     });
-
-    const qualBtn = document.getElementById('c-quality') as HTMLButtonElement;
-    qualBtn.addEventListener('click', () => {
+    document.getElementById('c-quality')?.addEventListener('click', (e) => {
       state.highQuality = !state.highQuality;
-      qualBtn.setAttribute('aria-pressed', String(state.highQuality));
+      (e.currentTarget as HTMLButtonElement).setAttribute('aria-pressed', String(state.highQuality));
       resizeFn?.();
     });
 
@@ -454,37 +670,141 @@ const {
     }
 
     let lastT = performance.now();
-    let fpsFrames = 0;
-    let fpsAccum = 0;
+    let fpsFrames = 0, fpsAccum = 0;
+
+    const shipSvg = document.getElementById('m-ship') as unknown as SVGCircleElement;
+    const winPill = document.getElementById('m-win-pill') as HTMLElement;
+    const burnBtn = document.getElementById('g-burn-btn') as HTMLButtonElement;
+    const mAlt = document.getElementById('m-alt') as HTMLElement;
+    const mVel = document.getElementById('m-vel') as HTMLElement;
+    const mDil = document.getElementById('m-dil') as HTMLElement;
+    const iTau = document.getElementById('i-tau') as HTMLElement;
+    const iCoord = document.getElementById('i-coord') as HTMLElement;
+    const iR = document.getElementById('i-r') as HTMLElement;
+    const iCaption = document.getElementById('i-caption') as HTMLElement;
+    const iScrub = document.getElementById('i-scrub') as HTMLInputElement;
+    const shipDot = document.getElementById('g-ship-dot') as HTMLElement;
+    const shipLabel = document.getElementById('g-ship-label') as HTMLElement;
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
       lastT = now;
 
-      if (!state.paused) {
-        state.simTime += dt * state.speed;
-        if (state.autoDrift) {
-          state.targetYaw += dt * 0.045;
+      let simRate = state.speed;
+      if (state.mode === 'infall' && state.perspective === 'observer') {
+        simRate *= Math.max(0.04, 1.0 - state.infallT * 1.15);
+      }
+      if (!state.paused) state.simTime += dt * simRate;
+
+      if (state.mode === 'idle') {
+        if (!state.paused && state.autoDrift) state.targetYaw += dt * 0.045;
+      } else if (state.mode === 'slingshot') {
+        const pSpeed = 0.14 + 0.16 * Math.exp(-Math.pow(state.phase / 0.38, 2));
+        state.phase += dt * pSpeed;
+        const r = 7.4 + 13.0 * Math.pow(state.phase, 2);
+        state.targetDist = r;
+        state.targetYaw = state.phase * 0.72 + 0.12;
+        state.targetPitch = 0.14 + (1.0 - Math.abs(state.phase)) * 0.06;
+
+        const tArc = Math.max(0, Math.min(1, (state.phase + 1) * 0.5));
+        const sx = (1 - tArc) * (1 - tArc) * 18 + 2 * (1 - tArc) * tArc * 110 + tArc * tArc * 202;
+        const sy = (1 - tArc) * (1 - tArc) * 14 + 2 * (1 - tArc) * tArc * 108 + tArc * tArc * 14;
+        shipSvg.setAttribute('cx', sx.toFixed(1));
+        shipSvg.setAttribute('cy', sy.toFixed(1));
+
+        const cfg = massConfig[state.mass];
+        const inWin = cfg.win > 0 && Math.abs(state.phase) <= cfg.win;
+        burnBtn.classList.toggle('is-window', inWin);
+        if (inWin) {
+          winPill.textContent = 'OBERTH WINDOW';
+          winPill.dataset.state = 'oberth';
+        } else if (state.phase > 0.25) {
+          winPill.textContent = 'CRITICAL';
+          winPill.dataset.state = 'critical';
+        } else {
+          winPill.textContent = 'APPROACH';
+          winPill.dataset.state = 'early';
+        }
+
+        mAlt.textContent = r.toFixed(1) + ' rs';
+        mVel.textContent = (0.24 + 0.34 * Math.exp(-Math.pow(state.phase / 0.45, 2))).toFixed(2) + ' c';
+        mDil.textContent = (1.0 + 4.8 * Math.exp(-Math.pow(state.phase / 0.38, 2))).toFixed(1) + '×';
+
+        if (state.phase >= 0.68) triggerInfall('SILENCE · MISSED WINDOW');
+      } else if (state.mode === 'escape') {
+        state.escapeT = Math.min(1.0, state.escapeT + dt * 0.42);
+        const easeOut = 1.0 - Math.pow(1.0 - state.escapeT, 3);
+        state.targetDist = 7.8 + easeOut * 19.2;
+        state.targetYaw = 0.22 + easeOut * 0.48;
+        state.targetPitch = 0.16 + easeOut * 0.08;
+      } else if (state.mode === 'infall') {
+        if (state.infallPlaying) {
+          state.infallT = Math.min(1.0, state.infallT + dt * 0.115);
+          iScrub.value = state.infallT.toFixed(3);
+        }
+        const p = state.infallT;
+
+        if (state.perspective === 'infalling') {
+          state.targetDist = Math.max(2.35, 9.6 * Math.pow(1.0 - p, 1.15) + 2.35 * p);
+          state.targetYaw += dt * (0.08 + p * 0.35);
+          state.targetPitch = 0.15 * (1.0 - p * 0.85);
+          state.targetAberration = Math.pow(p, 1.25);
+          state.targetRedshift = 0.0;
+          state.targetTidal = p > 0.58 ? (p - 0.58) / 0.42 : 0.0;
+          state.targetFade = p > 0.88 ? Math.max(0.06, 1.0 - (p - 0.88) / 0.12) : 1.0;
+
+          const rVal = Math.max(0.1, 8.2 * (1.0 - p * 0.985));
+          iTau.textContent = '00:' + (p * 14.8).toFixed(1).padStart(4, '0') + ' s';
+          iCoord.textContent = p < 0.72 ? String(Math.floor(2026 + Math.pow(p * 10, 3.6))) : '∞';
+          iR.textContent = rVal.toFixed(2) + ' rs';
+
+          if (p < 0.34) iCaption.textContent = '跨越光子球轨道（r ≈ 1.5 rs）— 周围星光被弯折成包裹四周的亮壳。';
+          else if (p < 0.68) iCaption.textContent = '相对论光行差急剧增强：前方宇宙被压缩成耀眼的蓝移光环，固有时间 τ 正常流逝。';
+          else if (p < 0.88) iCaption.textContent = '已穿过事件视界。没有撞墙感——外界宇宙永远留在身后，只有潮汐力纵向拉长视野。';
+          else iCaption.textContent = '信号归零。你的固有时间仍在走向未来，而在远方观察者眼里，你已定格为永恒。';
+        } else {
+          state.targetDist = 21.5;
+          state.targetYaw = 0.14;
+          state.targetPitch = 0.16;
+          state.targetAberration = 0.0;
+          state.targetRedshift = Math.min(1.0, p * 1.15);
+          state.targetTidal = 0.0;
+          state.targetFade = 1.0;
+
+          const rObs = 1.00 + 2.4 * Math.exp(-p * 6.0);
+          const yr = p < 0.82 ? Math.floor(2026 + Math.pow(p * 5.2, 5.2)) : '∞';
+          iTau.textContent = 'frozen';
+          iCoord.textContent = yr === '∞' ? '∞' : (yr + ' AD');
+          iR.textContent = rObs.toFixed(3) + ' rs';
+
+          const alpha = Math.max(0.14, 1.0 - p * 0.86);
+          shipDot.style.opacity = alpha.toFixed(2);
+          shipDot.style.background = p > 0.5 ? '#a82210' : '#ff6a42';
+          shipLabel.textContent = p > 0.72 ? 'LAST PHOTONS · z → ∞' : 'ENDURANCE · z = ' + (0.6 + Math.pow(p * 4.5, 3.0)).toFixed(1);
+
+          if (p < 0.38) iCaption.textContent = '远方观察者视角：飞船越贴近视界，动作越慢，发出的信号开始明显向琥珀红偏移。';
+          else if (p < 0.76) iCaption.textContent = '引力时间膨胀飙升：地球已过去数百年，而那艘飞船仍未真正穿过 r = 1.00 rs。';
+          else iCaption.textContent = '你永远看不到它坠入。它褪色成一缕红外残影，永远凝固在事件视界边缘。';
         }
       }
 
-      const ease = 1.0 - Math.exp(-dt * 6.5);
+      const ease = 1.0 - Math.exp(-dt * 5.5);
       state.yaw += (state.targetYaw - state.yaw) * ease;
       state.pitch += (state.targetPitch - state.pitch) * ease;
       state.dist += (state.targetDist - state.dist) * ease;
+      state.aberration += (state.targetAberration - state.aberration) * ease;
+      state.redshift += (state.targetRedshift - state.redshift) * ease;
+      state.tidal += (state.targetTidal - state.tidal) * ease;
+      state.fade += (state.targetFade - state.fade) * ease;
 
       renderFrameFn?.();
 
-      fpsFrames++;
-      fpsAccum += dt;
+      fpsFrames++; fpsAccum += dt;
       if (fpsAccum >= 0.5) {
-        const fps = Math.round(fpsFrames / fpsAccum);
-        fpsEl.innerHTML = 'FPS <strong>' + fps + '</strong>';
+        fpsEl.innerHTML = 'FPS <strong>' + Math.round(fpsFrames / fpsAccum) + '</strong>';
         distEl.innerHTML = 'R <strong>' + state.dist.toFixed(1) + '</strong> rs';
-        fpsFrames = 0;
-        fpsAccum = 0;
+        fpsFrames = 0; fpsAccum = 0;
       }
-
       requestAnimationFrame(tick);
     };
 
@@ -495,89 +815,95 @@ const {
 </script>
 
 <style is:global>
-  *, *::before, *::after {
-    box-sizing: border-box;
-  }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: #020306;
-    color: #f4efe8;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  .g-stage {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-    overflow: hidden;
-    background: #020306;
-    color: #f4efe8;
-    user-select: none;
-    touch-action: none;
-    cursor: grab;
-    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  }
-
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #020306; color: #f4efe8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  .g-stage { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; background: #020306; color: #f4efe8; user-select: none; -webkit-user-select: none; touch-action: none; cursor: grab; font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; }
   .g-stage:active { cursor: grabbing; }
+  .g-stage[data-mode="slingshot"], .g-stage[data-mode="escape"], .g-stage[data-mode="infall"] { cursor: default; }
   .g-stage:fullscreen, .g-stage:-webkit-full-screen { width: 100%; height: 100%; }
   .g-canvas { display: block; width: 100%; height: 100%; }
-
-  .g-crt {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.25s ease;
-    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0px, rgba(0, 0, 0, 0.18) 1px, transparent 1px, transparent 3px);
-    z-index: 4;
-  }
-  .g-stage[data-crt="on"] .g-crt { opacity: 0.42; }
-
-  .g-vignette {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(2, 3, 6, 0.62) 100%);
-    z-index: 3;
-  }
-
-  .g-hud {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 6;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
-    transition: opacity 0.28s ease;
-  }
+  .g-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, transparent 48%, rgba(2, 3, 6, 0.65) 100%); z-index: 3; transition: background 0.5s ease; }
+  .g-stage[data-perspective="infalling"][data-mode="infall"] .g-vignette { background: radial-gradient(ellipse at 50% 50%, transparent 28%, rgba(2, 4, 14, 0.88) 100%); }
+  .g-stage[data-perspective="observer"][data-mode="infall"] .g-vignette { background: radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(16, 4, 2, 0.72) 100%); }
+  .g-crt { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s ease; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0px, rgba(0, 0, 0, 0.18) 1px, transparent 1px, transparent 3px); z-index: 4; }
+  .g-stage[data-crt="on"] .g-crt { opacity: 0.40; }
+  .g-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 50%, rgba(255, 240, 200, 0.92), rgba(255, 160, 60, 0.35) 55%, transparent 100%); z-index: 8; transition: opacity 0.45s ease-out; }
+  .g-flash.is-burst { opacity: 0.82; transition: none; }
+  .g-observer-reticle { position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% - 70px), calc(-50% + 12px)); pointer-events: none; z-index: 5; opacity: 0; transition: opacity 0.45s ease; display: flex; align-items: center; gap: 7px; }
+  .g-stage[data-mode="infall"][data-perspective="observer"] .g-observer-reticle { opacity: 1; }
+  .g-ship-dot { width: 9px; height: 9px; border-radius: 999px; background: #ff6a42; box-shadow: 0 0 14px rgba(255, 80, 40, 0.95); border: 1.5px solid rgba(255, 220, 190, 0.9); flex-shrink: 0; }
+  .g-ship-label { font-size: 9px; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 4px; background: rgba(16, 4, 3, 0.72); border: 1px solid rgba(255, 110, 70, 0.38); color: #ff9c7a; white-space: nowrap; }
+  .g-hud { position: absolute; inset: 0; pointer-events: none; z-index: 6; display: flex; flex-direction: column; justify-content: space-between; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
   .g-stage[data-hud="off"] .g-hud-fade { opacity: 0; pointer-events: none; }
-  .g-hud-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .g-brand { display: flex; flex-direction: column; gap: 6px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85); }
-  .g-eyebrow { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(255, 198, 130, 0.88); display: flex; align-items: center; gap: 7px; }
-  .g-dot { width: 6px; height: 6px; border-radius: 999px; background: #ffad54; box-shadow: 0 0 10px rgba(255, 173, 84, 0.9); animation: g-pulse 2.2s ease-in-out infinite; }
+  .g-hud-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; transition: opacity 0.25s ease; }
+  .g-brand { display: flex; flex-direction: column; gap: 5px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85); min-width: 0; }
+  .g-eyebrow { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: rgba(255, 198, 130, 0.88); display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .g-dot { width: 6px; height: 6px; border-radius: 999px; background: #ffad54; box-shadow: 0 0 10px rgba(255, 173, 84, 0.9); animation: g-pulse 2.2s ease-in-out infinite; flex-shrink: 0; }
   @keyframes g-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
-  .g-title { font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif; font-size: clamp(28px, 4.4vw, 44px); font-weight: 700; letter-spacing: 0.14em; line-height: 1; color: #fff6ea; margin: 0; }
-  .g-sub { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(235, 224, 210, 0.72); }
-  .g-telemetry { pointer-events: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-  .g-badge { font-size: 10px; letter-spacing: 0.08em; padding: 4px 8px; border-radius: 6px; background: rgba(8, 9, 14, 0.62); border: 1px solid rgba(255, 210, 160, 0.18); backdrop-filter: blur(8px); color: rgba(244, 232, 216, 0.85); white-space: nowrap; }
+  .g-title { font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif; font-size: clamp(26px, 4.2vw, 42px); font-weight: 700; letter-spacing: 0.14em; line-height: 1; color: #fff6ea; margin: 0; }
+  .g-sub { font-size: 9.5px; letter-spacing: 0.15em; text-transform: uppercase; color: rgba(235, 224, 210, 0.72); }
+  .g-telemetry { pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+  .g-badge { font-size: 10px; letter-spacing: 0.06em; padding: 4px 8px; border-radius: 6px; background: rgba(8, 9, 14, 0.64); border: 1px solid rgba(255, 210, 160, 0.18); backdrop-filter: blur(8px); color: rgba(244, 232, 216, 0.85); white-space: nowrap; }
   .g-badge strong { color: #ffbe70; font-weight: 600; }
-  .g-hud-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .g-toolbar { pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .g-btn { appearance: none; border: 1px solid rgba(255, 215, 170, 0.22); background: rgba(10, 11, 16, 0.66); color: rgba(248, 239, 228, 0.9); font-family: inherit; font-size: 10px; letter-spacing: 0.08em; padding: 5px 9px; border-radius: 6px; cursor: pointer; backdrop-filter: blur(8px); transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease; line-height: 1.2; }
+  .g-idle-only { display: flex; }
+  .g-stage:not([data-mode="idle"]) .g-idle-only { display: none; }
+  .g-cta { appearance: none; border: 1px solid rgba(255, 196, 120, 0.75); background: linear-gradient(135deg, rgba(255, 168, 72, 0.24), rgba(205, 92, 24, 0.22)); color: #fff6e6; font-family: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em; padding: 6px 12px; border-radius: 6px; cursor: pointer; backdrop-filter: blur(10px); box-shadow: 0 0 18px rgba(255, 152, 54, 0.24); transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease; white-space: nowrap; touch-action: manipulation; }
+  .g-cta:hover { background: linear-gradient(135deg, rgba(255, 178, 86, 0.38), rgba(235, 112, 34, 0.34)); box-shadow: 0 0 24px rgba(255, 170, 74, 0.45); transform: translateY(-1px); }
+  .g-btn { appearance: none; border: 1px solid rgba(255, 215, 170, 0.22); background: rgba(10, 11, 16, 0.68); color: rgba(248, 239, 228, 0.9); font-family: inherit; font-size: 10px; letter-spacing: 0.08em; padding: 5px 9px; border-radius: 6px; cursor: pointer; backdrop-filter: blur(8px); transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease; line-height: 1.2; white-space: nowrap; touch-action: manipulation; }
   .g-btn:hover { background: rgba(255, 179, 92, 0.16); border-color: rgba(255, 194, 120, 0.58); color: #fff8ee; }
   .g-btn[aria-pressed="true"] { background: rgba(255, 175, 84, 0.24); border-color: rgba(255, 196, 122, 0.82); color: #fff6e6; }
+  .g-mission { display: none; position: absolute; inset: 0; z-index: 7; pointer-events: none; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); flex-direction: column; justify-content: flex-end; }
+  .g-stage[data-mode="slingshot"] .g-mission { display: flex; }
+  .g-mission-dock { pointer-events: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .g-orbit-card { width: 246px; padding: 12px; border-radius: 10px; background: rgba(7, 8, 13, 0.78); border: 1px solid rgba(255, 200, 136, 0.24); backdrop-filter: blur(12px); display: flex; flex-direction: column; gap: 8px; }
+  .g-orbit-card svg { width: 100%; height: auto; display: block; }
+  .g-orbit-head { display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; letter-spacing: 0.1em; color: rgba(242, 226, 206, 0.78); }
+  .g-win-pill { padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 9px; letter-spacing: 0.08em; background: rgba(255, 255, 255, 0.08); color: #d6ccc0; }
+  .g-win-pill[data-state="oberth"] { background: rgba(255, 190, 72, 0.26); color: #ffd57a; border: 1px solid rgba(255, 205, 110, 0.65); }
+  .g-win-pill[data-state="critical"] { background: rgba(255, 92, 62, 0.24); color: #ff9c86; border: 1px solid rgba(255, 110, 80, 0.6); }
+  .g-stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-top: 1px solid rgba(255, 210, 160, 0.12); padding-top: 7px; font-size: 9px; color: rgba(226, 214, 198, 0.68); }
+  .g-stats-row strong { display: block; font-size: 11px; color: #fff2df; margin-top: 1px; }
+  .g-burn-box { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 420px; }
+  .g-mass-group { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .g-mass-btn { appearance: none; border: 1px solid rgba(255, 210, 160, 0.22); background: rgba(8, 9, 14, 0.78); color: rgba(242, 232, 218, 0.86); font-family: inherit; font-size: 9.5px; padding: 6px 9px; border-radius: 7px; cursor: pointer; backdrop-filter: blur(10px); text-align: left; transition: border-color 0.15s ease, background 0.15s ease; touch-action: manipulation; }
+  .g-mass-btn span { display: block; font-size: 8.5px; color: rgba(220, 206, 190, 0.58); margin-top: 2px; }
+  .g-mass-btn:hover { border-color: rgba(255, 196, 120, 0.55); }
+  .g-mass-btn[aria-pressed="true"] { background: rgba(255, 172, 76, 0.2); border-color: rgba(255, 200, 120, 0.88); color: #fff7ea; }
+  .g-burn-actions { display: flex; gap: 8px; align-items: center; }
+  .g-burn-btn { appearance: none; border: 1px solid rgba(255, 196, 120, 0.65); background: rgba(255, 148, 48, 0.22); color: #fff8eb; font-family: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; padding: 9px 18px; border-radius: 7px; cursor: pointer; backdrop-filter: blur(10px); transition: transform 0.12s ease, box-shadow 0.2s ease, background 0.15s ease; touch-action: manipulation; }
+  .g-burn-btn.is-window { background: linear-gradient(135deg, rgba(255, 190, 68, 0.48), rgba(242, 108, 28, 0.44)); border-color: #ffe09a; box-shadow: 0 0 28px rgba(255, 185, 72, 0.65); animation: g-btn-pulse 0.85s ease-in-out infinite; }
+  @keyframes g-btn-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+  .g-escape { display: none; position: absolute; inset: 0; z-index: 7; pointer-events: none; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); align-items: flex-end; justify-content: flex-end; }
+  .g-stage[data-mode="escape"] .g-escape { display: flex; }
+  .g-log-card { pointer-events: auto; width: min(370px, 100%); padding: 18px; border-radius: 12px; background: rgba(6, 8, 13, 0.84); border: 1px solid rgba(255, 200, 126, 0.34); backdrop-filter: blur(14px); box-shadow: 0 20px 55px rgba(0, 0, 0, 0.65); display: flex; flex-direction: column; gap: 12px; }
+  .g-log-tag { font-size: 9.5px; letter-spacing: 0.16em; color: #ffca74; }
+  .g-clock-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; border-radius: 8px; background: rgba(255, 186, 98, 0.06); border: 1px solid rgba(255, 200, 136, 0.16); }
+  .g-clock-box span { display: block; font-size: 8.5px; letter-spacing: 0.1em; color: rgba(235, 220, 200, 0.62); }
+  .g-clock-box strong { display: block; margin-top: 3px; font-size: 14px; color: #fff6e6; letter-spacing: 0.04em; }
+  .g-clock-box.is-earth strong { color: #ffbe66; }
+  .g-log-meta { display: flex; flex-direction: column; gap: 4px; font-size: 10px; color: rgba(232, 220, 204, 0.8); line-height: 1.5; }
+  .g-log-quote { font-size: 10px; font-style: italic; color: rgba(255, 210, 152, 0.78); border-left: 2px solid rgba(255, 186, 96, 0.55); padding-left: 8px; }
+  .g-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .g-infall { display: none; position: absolute; inset: 0; z-index: 7; pointer-events: none; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); flex-direction: column; justify-content: flex-end; align-items: center; gap: 10px; }
+  .g-stage[data-mode="infall"] .g-infall { display: flex; }
+  .g-persp-switch { pointer-events: auto; display: inline-flex; max-width: 100%; padding: 3px; border-radius: 9px; background: rgba(6, 7, 12, 0.78); border: 1px solid rgba(255, 215, 170, 0.22); backdrop-filter: blur(12px); gap: 3px; margin-top: 2px; }
+  .g-persp-btn { appearance: none; border: none; background: transparent; color: rgba(232, 220, 208, 0.7); font-family: inherit; font-size: 10px; letter-spacing: 0.08em; padding: 6px 12px; border-radius: 6px; cursor: pointer; transition: background 0.18s ease, color 0.18s ease; white-space: nowrap; touch-action: manipulation; }
+  .g-persp-btn[aria-pressed="true"][data-persp="infalling"] { background: rgba(108, 168, 255, 0.26); color: #e6f2ff; box-shadow: inset 0 0 0 1px rgba(130, 190, 255, 0.55); }
+  .g-persp-btn[aria-pressed="true"][data-persp="observer"] { background: rgba(255, 92, 58, 0.26); color: #ffe8e2; box-shadow: inset 0 0 0 1px rgba(255, 120, 86, 0.55); }
+  .g-infall-bar { pointer-events: auto; width: min(640px, 100%); padding: 13px 16px; border-radius: 10px; background: rgba(6, 8, 14, 0.80); border: 1px solid rgba(255, 205, 150, 0.22); backdrop-filter: blur(12px); display: flex; flex-direction: column; gap: 9px; }
+  .g-stage[data-perspective="infalling"] .g-infall-bar { border-color: rgba(128, 186, 255, 0.28); }
+  .g-stage[data-perspective="observer"] .g-infall-bar { border-color: rgba(255, 110, 74, 0.30); }
+  .g-infall-clocks { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 10px; }
+  .g-infall-clocks-group { display: flex; gap: 14px; flex-wrap: wrap; }
+  .g-infall-clocks strong { font-size: 12px; letter-spacing: 0.05em; }
+  .g-infall-caption { font-size: 10.5px; line-height: 1.5; color: rgba(244, 236, 228, 0.88); }
+  .g-scrub-row { display: flex; align-items: center; gap: 8px; }
+  .g-scrub-row input[type="range"] { flex: 1; min-width: 0; height: 4px; cursor: pointer; accent-color: #7ab8ff; }
+  .g-stage[data-perspective="observer"] .g-scrub-row input[type="range"] { accent-color: #ff7a52; }
+  .g-hud-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .g-toolbar { pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .g-panel-wrap { position: relative; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-  .g-panel { display: none; width: 248px; padding: 16px; border-radius: 10px; background: rgba(8, 9, 14, 0.82); border: 1px solid rgba(255, 206, 150, 0.24); backdrop-filter: blur(12px); flex-direction: column; gap: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55); }
+  .g-panel { display: none; width: min(244px, calc(100vw - 28px)); padding: 16px; border-radius: 10px; background: rgba(8, 9, 14, 0.84); border: 1px solid rgba(255, 206, 150, 0.24); backdrop-filter: blur(12px); flex-direction: column; gap: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55); }
   .g-panel.is-open { display: flex; }
   .g-ctrl { display: flex; flex-direction: column; gap: 4px; }
   .g-ctrl-head { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 0.06em; color: rgba(242, 228, 210, 0.82); }
@@ -585,14 +911,42 @@ const {
   .g-slider { width: 100%; accent-color: #ffaa4c; height: 4px; cursor: pointer; }
   .g-ctrl-row { display: flex; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(255, 210, 160, 0.12); }
   .g-ctrl-row .g-btn { flex: 1; text-align: center; }
-  .g-hint { position: absolute; left: 50%; bottom: max(56px, calc(env(safe-area-inset-bottom) + 40px)); transform: translateX(-50%); font-size: 9.5px; letter-spacing: 0.16em; color: rgba(235, 220, 200, 0.52); pointer-events: none; white-space: nowrap; z-index: 5; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85); transition: opacity 0.4s ease; }
+  .g-hint { position: absolute; left: 50%; bottom: max(56px, calc(env(safe-area-inset-bottom) + 40px)); transform: translateX(-50%); font-size: 9.5px; letter-spacing: 0.14em; color: rgba(235, 220, 200, 0.50); pointer-events: none; white-space: nowrap; z-index: 5; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85); transition: opacity 0.35s ease; }
   .g-hint.is-hidden { opacity: 0; }
+  .g-stage:not([data-mode="idle"]) .g-hint { opacity: 0; }
   .g-fallback-msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: #f4d7b2; font-size: 12px; line-height: 1.7; background: radial-gradient(circle at 50% 50%, #1d1208 0%, #030407 65%); z-index: 10; }
   .g-fallback-msg.is-visible { display: flex; }
 
   @media (max-width: 680px) {
+    .g-hud, .g-mission, .g-escape, .g-infall { padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+    .g-hud-top { flex-wrap: wrap; gap: 8px; }
+    .g-eyebrow { font-size: 9px; letter-spacing: 0.12em; }
+    .g-title { font-size: clamp(22px, 7vw, 30px); }
+    .g-sub { font-size: 8.5px; letter-spacing: 0.1em; }
+    .g-badge { display: none; }
+    .g-cta { font-size: 10px; padding: 7px 11px; min-height: 34px; }
+    .g-btn { min-height: 32px; padding: 6px 8px; }
     .g-hint { display: none; }
-    .g-hud { padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
-    .g-telemetry { display: none; }
+    .g-mission-dock { flex-direction: column; align-items: stretch; gap: 8px; }
+    .g-orbit-card { width: 100%; padding: 10px 12px; gap: 6px; }
+    .g-orbit-card svg { max-height: 62px; }
+    .g-burn-box { align-items: stretch; width: 100%; max-width: none; gap: 8px; }
+    .g-mass-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+    .g-mass-btn { font-size: 8.5px; padding: 6px 6px; line-height: 1.25; }
+    .g-mass-btn span { font-size: 7.5px; }
+    .g-burn-actions { width: 100%; }
+    .g-burn-btn { flex: 1; font-size: 10px; letter-spacing: 0.08em; padding: 10px 10px; min-height: 40px; }
+    .g-log-card { padding: 14px; gap: 10px; }
+    .g-clock-box strong { font-size: 12.5px; }
+    .g-persp-switch { width: 100%; }
+    .g-persp-btn { flex: 1; font-size: 9px; letter-spacing: 0.04em; padding: 8px 6px; text-align: center; }
+    .g-infall-bar { padding: 11px 12px; gap: 7px; }
+    .g-infall-clocks { font-size: 9.5px; gap: 6px; }
+    .g-infall-clocks-group { gap: 10px; }
+    .g-infall-clocks strong { font-size: 11px; }
+    .g-infall-caption { font-size: 10px; }
+    .g-scrub-row { gap: 6px; }
+    .g-hud-bottom { gap: 8px; }
+    .g-panel-wrap { width: 100%; align-items: flex-end; }
   }
 </style>
