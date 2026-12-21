@@ -57,6 +57,7 @@
       display: block;
       width: 100%;
       height: 100%;
+      image-rendering: auto;
     }
 
     /* Optional subtle CRT scanline overlay */
@@ -234,6 +235,46 @@
       color: #fff6e6;
     }
 
+    .g-seg {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      gap: 2px;
+      border-radius: 7px;
+      background: rgba(10, 11, 16, 0.72);
+      border: 1px solid rgba(255, 215, 170, 0.22);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .g-seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(244, 232, 216, 0.72);
+      font-family: inherit;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      line-height: 1.2;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .g-seg-btn:hover {
+      color: #fff8ee;
+      background: rgba(255, 179, 92, 0.12);
+    }
+
+    .g-seg-btn[aria-pressed="true"] {
+      background: rgba(255, 175, 84, 0.26);
+      border-color: rgba(255, 196, 122, 0.82);
+      color: #fff6e6;
+    }
+
     .g-panel-wrap {
       position: relative;
       pointer-events: auto;
@@ -342,6 +383,11 @@
         padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
       }
       .g-telemetry { display: none; }
+      .g-hud-bottom { gap: 8px; }
+      .g-panel-wrap { width: 100%; align-items: flex-end; }
+      .g-panel { width: min(248px, calc(100vw - 28px)); }
+      .g-btn { padding: 5px 8px; }
+      .g-seg-btn { padding: 4px 7px; font-size: 9.5px; }
     }
   </style>
 </head>
@@ -361,7 +407,7 @@
         </div>
         <div class="g-telemetry">
           <div class="g-badge" id="g-engine">ENGINE <strong>Three.js</strong></div>
-          <div class="g-badge" id="g-fps">FPS <strong>--</strong></div>
+          <div class="g-badge" id="g-fps">FPS <strong>--</strong> · 0.65×</div>
           <div class="g-badge" id="g-dist">R <strong>20.5</strong> rs</div>
         </div>
       </div>
@@ -394,13 +440,21 @@
               <div class="g-ctrl-head"><span>Disk Tilt</span><span id="v-tilt">11°</span></div>
               <input id="c-tilt" class="g-slider" type="range" min="-28" max="28" step="1" value="11" />
             </div>
+            <div class="g-ctrl">
+              <div class="g-ctrl-head"><span>Render Scale</span><span id="v-scale">0.65×</span></div>
+              <input id="c-scale" class="g-slider" type="range" min="0.50" max="1.00" step="0.05" value="0.65" />
+            </div>
             <div class="g-ctrl-row">
               <button class="g-btn" id="c-crt" aria-pressed="false">CRT Scan</button>
-              <button class="g-btn" id="c-quality" aria-pressed="false">Cinema</button>
             </div>
           </div>
 
           <div class="g-toolbar">
+            <div class="g-seg" role="group" aria-label="Render quality mode">
+              <button class="g-seg-btn" data-quality="perf" aria-pressed="true">流畅</button>
+              <button class="g-seg-btn" data-quality="balanced" aria-pressed="false">均衡</button>
+              <button class="g-seg-btn" data-quality="high" aria-pressed="false">高画质</button>
+            </div>
             <button class="g-btn" id="g-toggle-hud" aria-pressed="true">HUD</button>
             <button class="g-btn" id="g-toggle-panel" aria-pressed="false">Params</button>
             <button class="g-btn" id="g-fullscreen">Fullscreen</button>
@@ -448,7 +502,8 @@
         uniform float uRoll;
         uniform float uDoppler;
         uniform float uExposure;
-        uniform float uHighQuality;
+        uniform float uSteps;
+        uniform float uStepMult;
 
         const float RS = 1.0;
         const float PI = 3.14159265359;
@@ -655,7 +710,7 @@
           vec3 prevPos = pos;
           float maxDist = 42.0;
 
-          int maxSteps = uHighQuality > 0.5 ? 200 : 140;
+          int maxSteps = int(clamp(uSteps, 40.0, 200.0));
           for (int i = 0; i < 200; i++) {
             if (i >= maxSteps) break;
 
@@ -663,7 +718,7 @@
             float r = sqrt(r2);
             minR = min(minR, r);
 
-            if (r < RS * 1.015) {
+            if (r < RS * 1.015 || (r < RS * 1.45 && dot(pos, dir) < 0.0)) {
               hitHorizon = true;
               break;
             }
@@ -675,11 +730,13 @@
             vec3 hVec = cross(pos, dir);
             float h2 = dot(hVec, hVec);
 
-            // Adaptive affine step: tighter near horizon & equatorial disk plane
-            float hFactor = clamp(0.055 * (r - 0.50), 0.018, 0.42);
+            // Adaptive affine step: keep RK2 tight near photon sphere, accelerate in flat far field
+            float farBlend = smoothstep(3.4, 9.0, r);
+            float stepScale = mix(min(uStepMult, 1.0), uStepMult, farBlend);
+            float maxH = mix(0.42, 0.82, farBlend * clamp(uStepMult - 1.0, 0.0, 1.0));
+            float hFactor = clamp(0.055 * (r - 0.50), 0.018, maxH);
             float planeFactor = mix(0.66, 1.0, smoothstep(0.0, 0.85, abs(pos.y)));
-            float dt = hFactor * planeFactor;
-            if (uHighQuality > 0.5) dt *= 0.78;
+            float dt = min(hFactor * planeFactor * stepScale, 1.05);
 
             // RK2 midpoint integration for exact Schwarzschild null geodesic
             vec3 acc1 = -1.5 * RS * h2 * pos / max(r2 * r2 * r, 0.0001);
@@ -745,6 +802,24 @@
         }
       `;
 
+      const QUALITY_MODES = {
+        perf:     { renderScale: 0.65, dprCap: 1.0,  steps: 96.0,  stepMult: 1.45, fpsCap: 60 },
+        balanced: { renderScale: 0.85, dprCap: 1.25, steps: 124.0, stepMult: 1.20, fpsCap: 60 },
+        high:     { renderScale: 1.0,  dprCap: 1.75, steps: 188.0, stepMult: 0.82, fpsCap: 0  },
+      };
+      const QUALITY_STORAGE_KEY = 'bruce121.gargantua.quality';
+
+      function readSavedQuality() {
+        try {
+          const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+          if (saved && Object.prototype.hasOwnProperty.call(QUALITY_MODES, saved)) return saved;
+        } catch (_) {}
+        return 'perf';
+      }
+
+      const initialQualityKey = readSavedQuality();
+      const initialQuality = QUALITY_MODES[initialQualityKey];
+
       // Interactive camera & shader state
       const state = {
         yaw: 0.18,
@@ -758,7 +833,13 @@
         doppler: 0.45,
         exposure: 0.94,
         paused: false,
-        highQuality: false,
+        qualityMode: initialQualityKey,
+        renderScale: initialQuality.renderScale,
+        dprCap: initialQuality.dprCap,
+        steps: initialQuality.steps,
+        stepMult: initialQuality.stepMult,
+        fpsCap: initialQuality.fpsCap,
+        lastFpsText: '--',
         simTime: 8.0,
         dragging: false,
         lastX: 0,
@@ -813,7 +894,8 @@
             uRoll: { value: state.rollDeg * Math.PI / 180 },
             uDoppler: { value: state.doppler },
             uExposure: { value: state.exposure },
-            uHighQuality: { value: state.highQuality ? 1.0 : 0.0 },
+            uSteps: { value: state.steps },
+            uStepMult: { value: state.stepMult },
           };
 
           const geo = new THREE.PlaneGeometry(2, 2);
@@ -830,8 +912,8 @@
             const rect = stage.getBoundingClientRect();
             const w = Math.max(1, Math.floor(rect.width));
             const h = Math.max(1, Math.floor(rect.height));
-            const dpr = Math.min(window.devicePixelRatio || 1, state.highQuality ? 1.65 : 1.35);
-            renderer.setPixelRatio(dpr);
+            const dpr = Math.min(window.devicePixelRatio || 1, state.dprCap);
+            renderer.setPixelRatio(dpr * state.renderScale);
             renderer.setSize(w, h, false);
             uniforms.uResolution.value.set(canvas.width, canvas.height);
           };
@@ -843,7 +925,8 @@
             uniforms.uRoll.value = state.rollDeg * Math.PI / 180;
             uniforms.uDoppler.value = state.doppler;
             uniforms.uExposure.value = state.exposure;
-            uniforms.uHighQuality.value = state.highQuality ? 1.0 : 0.0;
+            uniforms.uSteps.value = state.steps;
+            uniforms.uStepMult.value = state.stepMult;
             renderer.render(scene, camera);
           };
 
@@ -892,13 +975,15 @@
         const uRoll = gl.getUniformLocation(prog, 'uRoll');
         const uDoppler = gl.getUniformLocation(prog, 'uDoppler');
         const uExposure = gl.getUniformLocation(prog, 'uExposure');
-        const uHigh = gl.getUniformLocation(prog, 'uHighQuality');
+        const uSteps = gl.getUniformLocation(prog, 'uSteps');
+        const uStepMult = gl.getUniformLocation(prog, 'uStepMult');
 
         resizeFn = function () {
           const rect = stage.getBoundingClientRect();
-          const dpr = Math.min(window.devicePixelRatio || 1, state.highQuality ? 1.65 : 1.35);
-          canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-          canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+          const dpr = Math.min(window.devicePixelRatio || 1, state.dprCap);
+          const eff = dpr * state.renderScale;
+          canvas.width = Math.max(1, Math.floor(rect.width * eff));
+          canvas.height = Math.max(1, Math.floor(rect.height * eff));
           gl.viewport(0, 0, canvas.width, canvas.height);
           gl.uniform2f(uRes, canvas.width, canvas.height);
         };
@@ -911,7 +996,8 @@
           gl.uniform1f(uRoll, state.rollDeg * Math.PI / 180);
           gl.uniform1f(uDoppler, state.doppler);
           gl.uniform1f(uExposure, state.exposure);
-          gl.uniform1f(uHigh, state.highQuality ? 1.0 : 0.0);
+          gl.uniform1f(uSteps, state.steps);
+          gl.uniform1f(uStepMult, state.stepMult);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
 
@@ -1055,6 +1141,7 @@
         document.getElementById('v-doppler').textContent = '0.45';
         document.getElementById('c-exp').value = 0.94;
         document.getElementById('v-exp').textContent = '0.94';
+        applyQualityMode(state.qualityMode, false);
         applyPreset('hero');
       });
 
@@ -1098,6 +1185,46 @@
         document.getElementById('v-tilt').textContent = state.rollDeg + '°';
       });
 
+      const qualityBtns = document.querySelectorAll('[data-quality]');
+      const scaleInput = document.getElementById('c-scale');
+      const scaleValEl = document.getElementById('v-scale');
+
+      function updateFpsBadge() {
+        fpsEl.innerHTML = 'FPS <strong>' + state.lastFpsText + '</strong> · ' + state.renderScale.toFixed(2) + '×';
+      }
+
+      function applyQualityMode(modeKey, persist) {
+        const cfg = QUALITY_MODES[modeKey];
+        if (!cfg) return;
+        state.qualityMode = modeKey;
+        state.renderScale = cfg.renderScale;
+        state.dprCap = cfg.dprCap;
+        state.steps = cfg.steps;
+        state.stepMult = cfg.stepMult;
+        state.fpsCap = cfg.fpsCap;
+        qualityBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.quality === modeKey)));
+        scaleInput.value = cfg.renderScale.toFixed(2);
+        scaleValEl.textContent = cfg.renderScale.toFixed(2) + '×';
+        if (persist) {
+          try { window.localStorage.setItem(QUALITY_STORAGE_KEY, modeKey); } catch (_) {}
+        }
+        if (resizeFn) resizeFn();
+        updateFpsBadge();
+      }
+
+      qualityBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyQualityMode(btn.dataset.quality, true);
+        });
+      });
+
+      scaleInput.addEventListener('input', (e) => {
+        state.renderScale = parseFloat(e.target.value);
+        scaleValEl.textContent = state.renderScale.toFixed(2) + '×';
+        if (resizeFn) resizeFn();
+        updateFpsBadge();
+      });
+
       const crtBtn = document.getElementById('c-crt');
       crtBtn.addEventListener('click', () => {
         const next = stage.dataset.crt !== 'on';
@@ -1105,26 +1232,42 @@
         crtBtn.setAttribute('aria-pressed', String(next));
       });
 
-      const qualBtn = document.getElementById('c-quality');
-      qualBtn.addEventListener('click', () => {
-        state.highQuality = !state.highQuality;
-        qualBtn.setAttribute('aria-pressed', String(state.highQuality));
-        if (resizeFn) resizeFn();
-      });
+      applyQualityMode(initialQualityKey, false);
 
       window.addEventListener('resize', () => { if (resizeFn) resizeFn(); });
       if (typeof ResizeObserver !== 'undefined') {
         new ResizeObserver(() => { if (resizeFn) resizeFn(); }).observe(stage);
       }
 
-      // Main animation loop
+      // Main animation loop with soft FPS cap, background pause, and honest rendered FPS
       let lastT = performance.now();
+      let lastRenderT = lastT;
       let fpsFrames = 0;
       let fpsAccum = 0;
 
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          const now = performance.now();
+          lastT = now;
+          lastRenderT = now;
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
+      });
+
       function tick(now) {
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+        requestAnimationFrame(tick);
+        if (document.hidden) return;
+
+        if (state.fpsCap > 0) {
+          const minInterval = 1000 / state.fpsCap;
+          if (now - lastRenderT < minInterval - 0.5) return;
+        }
+
+        const rawDt = (now - lastT) / 1000;
         lastT = now;
+        lastRenderT = now;
+        const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
         if (!state.paused) {
           state.simTime += dt * state.speed;
@@ -1146,16 +1289,14 @@
         renderFrameFn();
 
         fpsFrames++;
-        fpsAccum += dt;
+        fpsAccum += Math.min(0.5, Math.max(0.001, rawDt));
         if (fpsAccum >= 0.5) {
-          const fps = Math.round(fpsFrames / fpsAccum);
-          fpsEl.innerHTML = 'FPS <strong>' + fps + '</strong>';
+          state.lastFpsText = String(Math.round(fpsFrames / fpsAccum));
+          updateFpsBadge();
           distEl.innerHTML = 'R <strong>' + state.dist.toFixed(1) + '</strong> rs';
           fpsFrames = 0;
           fpsAccum = 0;
         }
-
-        requestAnimationFrame(tick);
       }
 
       requestAnimationFrame(tick);

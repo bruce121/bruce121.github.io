@@ -7,7 +7,8 @@ uniform vec3  uCamTarget;
 uniform float uRoll;
 uniform float uDoppler;
 uniform float uExposure;
-uniform float uHighQuality;
+uniform float uSteps;
+uniform float uStepMult;
 
 const float RS = 1.0;
 const float PI = 3.14159265359;
@@ -214,7 +215,7 @@ void main() {
   vec3 prevPos = pos;
   float maxDist = 42.0;
 
-  int maxSteps = uHighQuality > 0.5 ? 200 : 140;
+  int maxSteps = int(clamp(uSteps, 40.0, 200.0));
   for (int i = 0; i < 200; i++) {
     if (i >= maxSteps) break;
 
@@ -222,7 +223,7 @@ void main() {
     float r = sqrt(r2);
     minR = min(minR, r);
 
-    if (r < RS * 1.015) {
+    if (r < RS * 1.015 || (r < RS * 1.45 && dot(pos, dir) < 0.0)) {
       hitHorizon = true;
       break;
     }
@@ -234,11 +235,13 @@ void main() {
     vec3 hVec = cross(pos, dir);
     float h2 = dot(hVec, hVec);
 
-    // Adaptive affine step: tighter near horizon & equatorial disk plane
-    float hFactor = clamp(0.055 * (r - 0.50), 0.018, 0.42);
+    // Adaptive affine step: keep RK2 tight near photon sphere, accelerate in flat far field
+    float farBlend = smoothstep(3.4, 9.0, r);
+    float stepScale = mix(min(uStepMult, 1.0), uStepMult, farBlend);
+    float maxH = mix(0.42, 0.82, farBlend * clamp(uStepMult - 1.0, 0.0, 1.0));
+    float hFactor = clamp(0.055 * (r - 0.50), 0.018, maxH);
     float planeFactor = mix(0.66, 1.0, smoothstep(0.0, 0.85, abs(pos.y)));
-    float dt = hFactor * planeFactor;
-    if (uHighQuality > 0.5) dt *= 0.78;
+    float dt = min(hFactor * planeFactor * stepScale, 1.05);
 
     // RK2 midpoint integration for exact Schwarzschild null geodesic
     vec3 acc1 = -1.5 * RS * h2 * pos / max(r2 * r2 * r, 0.0001);
