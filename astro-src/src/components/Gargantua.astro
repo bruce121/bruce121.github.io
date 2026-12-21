@@ -1,0 +1,598 @@
+---
+interface Props {
+  title?: string;
+  eyebrow?: string;
+  subtitle?: string;
+}
+
+const {
+  title = 'BRUCE121',
+  eyebrow = 'EVENT_HORIZON // 0x47 · GARGANTUA',
+  subtitle = 'CARVING SIGNAL BEYOND THE HORIZON.',
+} = Astro.props;
+---
+
+<main id="g-stage" class="g-stage" data-crt="off" data-hud="on" aria-label="Gargantua black hole real-time shader">
+  <canvas id="g-canvas" class="g-canvas"></canvas>
+  <div class="g-vignette"></div>
+  <div class="g-crt"></div>
+  <div id="g-hint" class="g-hint">DRAG TO ORBIT · SCROLL TO ZOOM</div>
+
+  <div class="g-hud">
+    <div class="g-hud-top g-hud-fade">
+      <div class="g-brand">
+        <div class="g-eyebrow"><span class="g-dot"></span>{eyebrow}</div>
+        <h1 class="g-title">{title}</h1>
+        <div class="g-sub">{subtitle}</div>
+      </div>
+      <div class="g-telemetry">
+        <div class="g-badge" id="g-engine">ENGINE <strong>Three.js</strong></div>
+        <div class="g-badge" id="g-fps">FPS <strong>--</strong></div>
+        <div class="g-badge" id="g-dist">R <strong>20.5</strong> rs</div>
+      </div>
+    </div>
+
+    <div class="g-hud-bottom">
+      <div class="g-toolbar g-hud-fade">
+        <button class="g-btn" data-preset="hero" aria-pressed="true">Hero</button>
+        <button class="g-btn" data-preset="edge" aria-pressed="false">Edge-On</button>
+        <button class="g-btn" data-preset="polar" aria-pressed="false">Polar</button>
+        <button class="g-btn" data-preset="dive" aria-pressed="false">Dive</button>
+        <button class="g-btn" id="g-pause" aria-pressed="false">Pause</button>
+        <button class="g-btn" id="g-reset">Reset</button>
+      </div>
+
+      <div class="g-panel-wrap">
+        <div id="g-panel" class="g-panel">
+          <div class="g-ctrl">
+            <div class="g-ctrl-head"><span>Disk Spin</span><span id="v-speed">1.00×</span></div>
+            <input id="c-speed" class="g-slider" type="range" min="0" max="2.5" step="0.05" value="1.0" />
+          </div>
+          <div class="g-ctrl">
+            <div class="g-ctrl-head"><span>Doppler Beaming</span><span id="v-doppler">0.45</span></div>
+            <input id="c-doppler" class="g-slider" type="range" min="0" max="1" step="0.02" value="0.45" />
+          </div>
+          <div class="g-ctrl">
+            <div class="g-ctrl-head"><span>Exposure</span><span id="v-exp">0.94</span></div>
+            <input id="c-exp" class="g-slider" type="range" min="0.5" max="2.0" step="0.05" value="0.94" />
+          </div>
+          <div class="g-ctrl">
+            <div class="g-ctrl-head"><span>Disk Tilt</span><span id="v-tilt">11°</span></div>
+            <input id="c-tilt" class="g-slider" type="range" min="-28" max="28" step="1" value="11" />
+          </div>
+          <div class="g-ctrl-row">
+            <button class="g-btn" id="c-crt" aria-pressed="false">CRT Scan</button>
+            <button class="g-btn" id="c-quality" aria-pressed="false">Cinema</button>
+          </div>
+        </div>
+
+        <div class="g-toolbar">
+          <button class="g-btn" id="g-toggle-hud" aria-pressed="true">HUD</button>
+          <button class="g-btn" id="g-toggle-panel" aria-pressed="false">Params</button>
+          <button class="g-btn" id="g-fullscreen">Fullscreen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="g-fallback" class="g-fallback-msg">
+    WebGL is unavailable in this environment, so the real-time raymarched black hole cannot render.<br />
+    Please open this page in a WebGL-enabled browser.
+  </div>
+</main>
+
+<script>
+  import * as THREE from 'three';
+  import FRAG from '../shaders/gargantua.frag.glsl';
+
+  const stage = document.getElementById('g-stage') as HTMLElement;
+  const canvas = document.getElementById('g-canvas') as HTMLCanvasElement;
+  const hint = document.getElementById('g-hint') as HTMLElement;
+  const engineEl = document.getElementById('g-engine') as HTMLElement;
+  const fpsEl = document.getElementById('g-fps') as HTMLElement;
+  const distEl = document.getElementById('g-dist') as HTMLElement;
+  const fallbackEl = document.getElementById('g-fallback') as HTMLElement;
+
+  const VERT_THREE = `
+    void main() {
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `;
+
+  const VERT_RAW = `
+    attribute vec3 position;
+    void main() {
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `;
+
+  const state = {
+    yaw: 0.18,
+    pitch: 0.15,
+    dist: 20.5,
+    targetYaw: 0.18,
+    targetPitch: 0.15,
+    targetDist: 20.5,
+    rollDeg: 11,
+    speed: 1.0,
+    doppler: 0.45,
+    exposure: 0.94,
+    paused: false,
+    highQuality: false,
+    simTime: 8.0,
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+    pinchDist: 0,
+    autoDrift: true,
+    interacted: false,
+  };
+
+  const presets: Record<string, { yaw: number; pitch: number; dist: number; rollDeg: number }> = {
+    hero:  { yaw: 0.18,  pitch: 0.15, dist: 20.5, rollDeg: 11 },
+    edge:  { yaw: 0.0,   pitch: 0.03, dist: 21.0, rollDeg: 0 },
+    polar: { yaw: 0.4,   pitch: 1.16, dist: 23.0, rollDeg: 4 },
+    dive:  { yaw: -0.22, pitch: 0.12, dist: 10.5, rollDeg: 14 },
+  };
+
+  function getCamPos(): [number, number, number] {
+    const cp = Math.cos(state.pitch);
+    return [
+      state.dist * cp * Math.sin(state.yaw),
+      state.dist * Math.sin(state.pitch),
+      state.dist * cp * Math.cos(state.yaw),
+    ];
+  }
+
+  let renderFrameFn: (() => void) | null = null;
+  let resizeFn: (() => void) | null = null;
+
+  function initThree(): boolean {
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+      const uniforms = {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: state.simTime },
+        uCamPos: { value: new THREE.Vector3(0, 2.5, 16.2) },
+        uCamTarget: { value: new THREE.Vector3(0, 0, 0) },
+        uRoll: { value: state.rollDeg * Math.PI / 180 },
+        uDoppler: { value: state.doppler },
+        uExposure: { value: state.exposure },
+        uHighQuality: { value: state.highQuality ? 1.0 : 0.0 },
+      };
+
+      const geo = new THREE.PlaneGeometry(2, 2);
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: VERT_THREE,
+        fragmentShader: FRAG,
+        uniforms,
+        depthTest: false,
+        depthWrite: false,
+      });
+      scene.add(new THREE.Mesh(geo, mat));
+
+      resizeFn = () => {
+        const rect = stage.getBoundingClientRect();
+        const w = Math.max(1, Math.floor(rect.width));
+        const h = Math.max(1, Math.floor(rect.height));
+        const dpr = Math.min(window.devicePixelRatio || 1, state.highQuality ? 1.65 : 1.35);
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(w, h, false);
+        uniforms.uResolution.value.set(canvas.width, canvas.height);
+      };
+
+      renderFrameFn = () => {
+        const c = getCamPos();
+        uniforms.uTime.value = state.simTime;
+        uniforms.uCamPos.value.set(c[0], c[1], c[2]);
+        uniforms.uRoll.value = state.rollDeg * Math.PI / 180;
+        uniforms.uDoppler.value = state.doppler;
+        uniforms.uExposure.value = state.exposure;
+        uniforms.uHighQuality.value = state.highQuality ? 1.0 : 0.0;
+        renderer.render(scene, camera);
+      };
+
+      engineEl.innerHTML = 'ENGINE <strong>Three.js r150</strong>';
+      resizeFn();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function initNativeWebGL(): boolean {
+    const gl = canvas.getContext('webgl', { antialias: false });
+    if (!gl) return false;
+
+    const compile = (type: number, src: string) => {
+      const s = gl.createShader(type);
+      if (!s) return null;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
+      return s;
+    };
+
+    const vs = compile(gl.VERTEX_SHADER, VERT_RAW);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAG);
+    if (!vs || !fs) return false;
+
+    const prog = gl.createProgram();
+    if (!prog) return false;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), gl.STATIC_DRAW);
+    const locPos = gl.getAttribLocation(prog, 'position');
+    gl.enableVertexAttribArray(locPos);
+    gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
+
+    const uRes = gl.getUniformLocation(prog, 'uResolution');
+    const uTime = gl.getUniformLocation(prog, 'uTime');
+    const uCamPos = gl.getUniformLocation(prog, 'uCamPos');
+    const uCamTarget = gl.getUniformLocation(prog, 'uCamTarget');
+    const uRoll = gl.getUniformLocation(prog, 'uRoll');
+    const uDoppler = gl.getUniformLocation(prog, 'uDoppler');
+    const uExposure = gl.getUniformLocation(prog, 'uExposure');
+    const uHigh = gl.getUniformLocation(prog, 'uHighQuality');
+
+    resizeFn = () => {
+      const rect = stage.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, state.highQuality ? 1.65 : 1.35);
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+    };
+
+    renderFrameFn = () => {
+      const c = getCamPos();
+      gl.uniform1f(uTime, state.simTime);
+      gl.uniform3f(uCamPos, c[0], c[1], c[2]);
+      gl.uniform3f(uCamTarget, 0, 0, 0);
+      gl.uniform1f(uRoll, state.rollDeg * Math.PI / 180);
+      gl.uniform1f(uDoppler, state.doppler);
+      gl.uniform1f(uExposure, state.exposure);
+      gl.uniform1f(uHigh, state.highQuality ? 1.0 : 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
+
+    engineEl.innerHTML = 'ENGINE <strong>WebGL fallback</strong>';
+    resizeFn();
+    return true;
+  }
+
+  if (initThree() || initNativeWebGL()) {
+    const activePointers = new Map<number, { x: number; y: number }>();
+
+    const hideHint = () => {
+      if (!state.interacted) {
+        state.interacted = true;
+        hint.classList.add('is-hidden');
+      }
+    };
+
+    const getPinchDistance = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
+    stage.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button, input, .g-panel')) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      state.autoDrift = false;
+      if (activePointers.size === 1) {
+        state.dragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+      } else if (activePointers.size === 2) {
+        state.dragging = false;
+        state.pinchDist = getPinchDistance();
+      }
+      try { stage.setPointerCapture(e.pointerId); } catch {}
+      hideHint();
+    });
+
+    stage.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        const d = getPinchDistance();
+        if (state.pinchDist > 0 && d > 0) {
+          state.targetDist = Math.max(6.2, Math.min(32.0, state.targetDist + (state.pinchDist - d) * 0.045));
+        }
+        state.pinchDist = d;
+        return;
+      }
+      if (!state.dragging) return;
+      const dx = e.clientX - state.lastX;
+      const dy = e.clientY - state.lastY;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      state.targetYaw -= dx * 0.0065;
+      state.targetPitch = Math.max(-1.35, Math.min(1.35, state.targetPitch + dy * 0.006));
+    });
+
+    const endPointer = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 1) {
+        const remaining = Array.from(activePointers.values())[0];
+        state.dragging = true;
+        state.lastX = remaining.x;
+        state.lastY = remaining.y;
+        state.pinchDist = 0;
+      } else {
+        state.dragging = false;
+        state.pinchDist = 0;
+      }
+    };
+    stage.addEventListener('pointerup', endPointer);
+    stage.addEventListener('pointercancel', endPointer);
+
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      state.targetDist = Math.max(6.2, Math.min(32.0, state.targetDist + e.deltaY * 0.012));
+      hideHint();
+    }, { passive: false });
+
+    const presetBtns = document.querySelectorAll<HTMLButtonElement>('[data-preset]');
+    const applyPreset = (name: string) => {
+      const p = presets[name];
+      if (!p) return;
+      state.targetYaw = p.yaw;
+      state.targetPitch = p.pitch;
+      state.targetDist = p.dist;
+      state.rollDeg = p.rollDeg;
+      state.autoDrift = name === 'hero';
+      (document.getElementById('c-tilt') as HTMLInputElement).value = String(p.rollDeg);
+      (document.getElementById('v-tilt') as HTMLElement).textContent = p.rollDeg + '°';
+      presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === name)));
+    };
+
+    presetBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hideHint();
+        if (btn.dataset.preset) applyPreset(btn.dataset.preset);
+      });
+    });
+
+    const pauseBtn = document.getElementById('g-pause') as HTMLButtonElement;
+    pauseBtn.addEventListener('click', () => {
+      state.paused = !state.paused;
+      pauseBtn.setAttribute('aria-pressed', String(state.paused));
+      pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
+    });
+
+    document.getElementById('g-reset')?.addEventListener('click', () => {
+      state.speed = 1.0;
+      state.doppler = 0.45;
+      state.exposure = 0.94;
+      state.paused = false;
+      pauseBtn.setAttribute('aria-pressed', 'false');
+      pauseBtn.textContent = 'Pause';
+      (document.getElementById('c-speed') as HTMLInputElement).value = '1.0';
+      (document.getElementById('v-speed') as HTMLElement).textContent = '1.00×';
+      (document.getElementById('c-doppler') as HTMLInputElement).value = '0.45';
+      (document.getElementById('v-doppler') as HTMLElement).textContent = '0.45';
+      (document.getElementById('c-exp') as HTMLInputElement).value = '0.94';
+      (document.getElementById('v-exp') as HTMLElement).textContent = '0.94';
+      applyPreset('hero');
+    });
+
+    const hudBtn = document.getElementById('g-toggle-hud') as HTMLButtonElement;
+    hudBtn.addEventListener('click', () => {
+      const on = stage.dataset.hud === 'on';
+      stage.dataset.hud = on ? 'off' : 'on';
+      hudBtn.setAttribute('aria-pressed', String(!on));
+    });
+
+    const panel = document.getElementById('g-panel') as HTMLElement;
+    const panelBtn = document.getElementById('g-toggle-panel') as HTMLButtonElement;
+    panelBtn.addEventListener('click', () => {
+      const open = panel.classList.toggle('is-open');
+      panelBtn.setAttribute('aria-pressed', String(open));
+    });
+
+    document.getElementById('g-fullscreen')?.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        stage.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    document.getElementById('c-speed')?.addEventListener('input', (e) => {
+      state.speed = parseFloat((e.target as HTMLInputElement).value);
+      (document.getElementById('v-speed') as HTMLElement).textContent = state.speed.toFixed(2) + '×';
+    });
+    document.getElementById('c-doppler')?.addEventListener('input', (e) => {
+      state.doppler = parseFloat((e.target as HTMLInputElement).value);
+      (document.getElementById('v-doppler') as HTMLElement).textContent = state.doppler.toFixed(2);
+    });
+    document.getElementById('c-exp')?.addEventListener('input', (e) => {
+      state.exposure = parseFloat((e.target as HTMLInputElement).value);
+      (document.getElementById('v-exp') as HTMLElement).textContent = state.exposure.toFixed(2);
+    });
+    document.getElementById('c-tilt')?.addEventListener('input', (e) => {
+      state.rollDeg = parseInt((e.target as HTMLInputElement).value, 10);
+      (document.getElementById('v-tilt') as HTMLElement).textContent = state.rollDeg + '°';
+    });
+
+    const crtBtn = document.getElementById('c-crt') as HTMLButtonElement;
+    crtBtn.addEventListener('click', () => {
+      const next = stage.dataset.crt !== 'on';
+      stage.dataset.crt = next ? 'on' : 'off';
+      crtBtn.setAttribute('aria-pressed', String(next));
+    });
+
+    const qualBtn = document.getElementById('c-quality') as HTMLButtonElement;
+    qualBtn.addEventListener('click', () => {
+      state.highQuality = !state.highQuality;
+      qualBtn.setAttribute('aria-pressed', String(state.highQuality));
+      resizeFn?.();
+    });
+
+    window.addEventListener('resize', () => resizeFn?.());
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => resizeFn?.()).observe(stage);
+    }
+
+    let lastT = performance.now();
+    let fpsFrames = 0;
+    let fpsAccum = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+      lastT = now;
+
+      if (!state.paused) {
+        state.simTime += dt * state.speed;
+        if (state.autoDrift) {
+          state.targetYaw += dt * 0.045;
+        }
+      }
+
+      const ease = 1.0 - Math.exp(-dt * 6.5);
+      state.yaw += (state.targetYaw - state.yaw) * ease;
+      state.pitch += (state.targetPitch - state.pitch) * ease;
+      state.dist += (state.targetDist - state.dist) * ease;
+
+      renderFrameFn?.();
+
+      fpsFrames++;
+      fpsAccum += dt;
+      if (fpsAccum >= 0.5) {
+        const fps = Math.round(fpsFrames / fpsAccum);
+        fpsEl.innerHTML = 'FPS <strong>' + fps + '</strong>';
+        distEl.innerHTML = 'R <strong>' + state.dist.toFixed(1) + '</strong> rs';
+        fpsFrames = 0;
+        fpsAccum = 0;
+      }
+
+      requestAnimationFrame(tick);
+    };
+
+    requestAnimationFrame(tick);
+  } else {
+    fallbackEl.classList.add('is-visible');
+  }
+</script>
+
+<style is:global>
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #020306;
+    color: #f4efe8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .g-stage {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background: #020306;
+    color: #f4efe8;
+    user-select: none;
+    touch-action: none;
+    cursor: grab;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  .g-stage:active { cursor: grabbing; }
+  .g-stage:fullscreen, .g-stage:-webkit-full-screen { width: 100%; height: 100%; }
+  .g-canvas { display: block; width: 100%; height: 100%; }
+
+  .g-crt {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0px, rgba(0, 0, 0, 0.18) 1px, transparent 1px, transparent 3px);
+    z-index: 4;
+  }
+  .g-stage[data-crt="on"] .g-crt { opacity: 0.42; }
+
+  .g-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(2, 3, 6, 0.62) 100%);
+    z-index: 3;
+  }
+
+  .g-hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    transition: opacity 0.28s ease;
+  }
+  .g-stage[data-hud="off"] .g-hud-fade { opacity: 0; pointer-events: none; }
+  .g-hud-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .g-brand { display: flex; flex-direction: column; gap: 6px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85); }
+  .g-eyebrow { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(255, 198, 130, 0.88); display: flex; align-items: center; gap: 7px; }
+  .g-dot { width: 6px; height: 6px; border-radius: 999px; background: #ffad54; box-shadow: 0 0 10px rgba(255, 173, 84, 0.9); animation: g-pulse 2.2s ease-in-out infinite; }
+  @keyframes g-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+  .g-title { font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif; font-size: clamp(28px, 4.4vw, 44px); font-weight: 700; letter-spacing: 0.14em; line-height: 1; color: #fff6ea; margin: 0; }
+  .g-sub { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(235, 224, 210, 0.72); }
+  .g-telemetry { pointer-events: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .g-badge { font-size: 10px; letter-spacing: 0.08em; padding: 4px 8px; border-radius: 6px; background: rgba(8, 9, 14, 0.62); border: 1px solid rgba(255, 210, 160, 0.18); backdrop-filter: blur(8px); color: rgba(244, 232, 216, 0.85); white-space: nowrap; }
+  .g-badge strong { color: #ffbe70; font-weight: 600; }
+  .g-hud-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .g-toolbar { pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .g-btn { appearance: none; border: 1px solid rgba(255, 215, 170, 0.22); background: rgba(10, 11, 16, 0.66); color: rgba(248, 239, 228, 0.9); font-family: inherit; font-size: 10px; letter-spacing: 0.08em; padding: 5px 9px; border-radius: 6px; cursor: pointer; backdrop-filter: blur(8px); transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease; line-height: 1.2; }
+  .g-btn:hover { background: rgba(255, 179, 92, 0.16); border-color: rgba(255, 194, 120, 0.58); color: #fff8ee; }
+  .g-btn[aria-pressed="true"] { background: rgba(255, 175, 84, 0.24); border-color: rgba(255, 196, 122, 0.82); color: #fff6e6; }
+  .g-panel-wrap { position: relative; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .g-panel { display: none; width: 248px; padding: 16px; border-radius: 10px; background: rgba(8, 9, 14, 0.82); border: 1px solid rgba(255, 206, 150, 0.24); backdrop-filter: blur(12px); flex-direction: column; gap: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55); }
+  .g-panel.is-open { display: flex; }
+  .g-ctrl { display: flex; flex-direction: column; gap: 4px; }
+  .g-ctrl-head { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 0.06em; color: rgba(242, 228, 210, 0.82); }
+  .g-ctrl-head span:last-child { color: #ffbe70; }
+  .g-slider { width: 100%; accent-color: #ffaa4c; height: 4px; cursor: pointer; }
+  .g-ctrl-row { display: flex; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(255, 210, 160, 0.12); }
+  .g-ctrl-row .g-btn { flex: 1; text-align: center; }
+  .g-hint { position: absolute; left: 50%; bottom: max(56px, calc(env(safe-area-inset-bottom) + 40px)); transform: translateX(-50%); font-size: 9.5px; letter-spacing: 0.16em; color: rgba(235, 220, 200, 0.52); pointer-events: none; white-space: nowrap; z-index: 5; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85); transition: opacity 0.4s ease; }
+  .g-hint.is-hidden { opacity: 0; }
+  .g-fallback-msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: #f4d7b2; font-size: 12px; line-height: 1.7; background: radial-gradient(circle at 50% 50%, #1d1208 0%, #030407 65%); z-index: 10; }
+  .g-fallback-msg.is-visible { display: flex; }
+
+  @media (max-width: 680px) {
+    .g-hint { display: none; }
+    .g-hud { padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+    .g-telemetry { display: none; }
+  }
+</style>
